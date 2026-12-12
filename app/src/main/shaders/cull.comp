@@ -1,0 +1,82 @@
+#version 450
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct InstanceData {
+    mat4 model;
+    vec4 colorRough;   // rgb = linear color, a = roughness
+    vec4 metalMode;    // r = metalness, g = materialId (0..6), b = envIntensity, a = animPhase
+    vec4 sphereBound;  // xyz = world center, w = radius
+    uvec4 batchInfo;   // x = meshId, y = lodGroup (0=always, 1=near<75m, 2=far>=75m), z = castShadow, w = flags
+};
+
+struct DrawIndexedIndirectCommand {
+    uint indexCount;
+    uint instanceCount;
+    uint firstIndex;
+    int  vertexOffset;
+    uint firstInstance;
+};
+
+layout(set = 0, binding = 0) uniform CullUBO {
+    vec4 uFrustumPlanes[6];
+    vec4 uCameraPos;       // xyz = camPos, w = maxDrawDist
+    uint uTotalInstances;
+    uint uMaxPerBatch;
+    uint uCullMode;        // 0 = Main Camera + LOD, 1 = Shadow Pass
+    uint uEnableLOD;
+} ubo;
+
+layout(std430, set = 0, binding = 1) readonly buffer AllInstances {
+    InstanceData instances[];
+};
+
+layout(std430, set = 0, binding = 2) writeonly buffer VisibleInstances {
+    InstanceData visible[];
+};
+
+layout(std430, set = 0, binding = 3) buffer DrawCommands {
+    DrawIndexedIndirectCommand cmds[];
+};
+
+bool isSphereInFrustum(vec3 center, float radius) {
+    for (int i = 0; i < 6; i++) {
+        if (dot(ubo.uFrustumPlanes[i].xyz, center) + ubo.uFrustumPlanes[i].w < -radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void main() {
+    uint idx = gl_GlobalInvocationID.x;
+    if (idx >= ubo.uTotalInstances) return;
+
+    InstanceData inst = instances[idx];
+    uint meshId = inst.batchInfo.x;
+    uint lodGroup = inst.batchInfo.y;
+    uint castShadow = inst.batchInfo.z;
+
+    if (ubo.uCullMode == 1u && castShadow == 0u) return;
+
+    vec3 center = inst.sphereBound.xyz;
+    float radius = inst.sphereBound.w;
+
+    // Distance & LOD check
+    float dist = length(center - ubo.uCameraPos.xyz);
+    if (dist - radius > ubo.uCameraPos.w) return;
+
+    if (ubo.uEnableLOD == 1u && ubo.uCullMode == 0u) {
+        if (lodGroup == 1u && dist > 75.0) return;
+        if (lodGroup == 2u && dist <= 75.0) return;
+    } else if (ubo.uCullMode == 1u) {
+        // Shadow pass uses LOD0 or always-on meshes within shadow frustum
+        if (lodGroup == 2u) return;
+    }
+
+    if (!isSphereInFrustum(center, radius)) return;
+
+    uint slot = atomicAdd(cmds[meshId].instanceCount, 1u);
+    if (slot < ubo.uMaxPerBatch) {
+        visible[meshId * ubo.uMaxPerBatch + slot] = inst;
+    }
+}

@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#05070B"
+    android:layoutDirection="rtl">
+
+    <!-- Fullscreen Vulkan Surface -->
+    <SurfaceView
+        android:id="@+id/vulkanSurface"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <!-- Top Floating Matte-Metal HUD -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:layout_margin="8dp"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#EE15181E"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="شيدر الطرق المتقدم (RAGE-Inspired Vulkan Tech Demo)"
+                android:textColor="#FFFFFF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/hudStats"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="FPS: -- | Vulkan TAA (YCoCg) + GTAO + SSR | Dist: --m"
+                android:textColor="#CBD5E1"
+                android:textSize="11sp"
+                android:fontFamily="monospace" />
+        </LinearLayout>
+
+        <!-- Camera Presets + Zoom + Quality + Drawer Toggle -->
+        <HorizontalScrollView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="#EE15181E"
+                android:padding="4dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Button android:id="@+id/camOverview" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="الطريق السريع" android:textColor="#090B0F" android:backgroundTint="#F59E0B" android:textSize="11sp" />
+                <Button android:id="@+id/camAerial" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="منظور جوي" android:textColor="#E2E8F0" android:textSize="11sp" />
+                <Button android:id="@+id/camRuts" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="مسار الإطارات" android:textColor="#E2E8F0" android:textSize="11sp" />
+                <Button android:id="@+id/camMicro" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="فحص 15 سم" android:textColor="#E2E8F0" android:textSize="11sp" />
+                <Button android:id="@+id/camCurb" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="حافة الرصيف" android:textColor="#E2E8F0" android:textSize="11sp" />
+                <Button android:id="@+id/camCity" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="المدينة" android:textColor="#E2E8F0" android:textSize="11sp" />
+                <Button android:id="@+id/btnDriveMode" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="🚗 قيادة" android:textColor="#10B981" android:textSize="11sp" />
+
+                <Button android:id="@+id/btnZoomIn" style="?android:attr/buttonBarButtonStyle" android:layout_width="36dp" android:layout_height="34dp" android:text="+" android:textColor="#FBBF24" android:textStyle="bold" />
+                <Button android:id="@+id/btnZoomOut" style="?android:attr/buttonBarButtonStyle" android:layout_width="36dp" android:layout_height="34dp" android:text="−" android:textColor="#FBBF24" android:textStyle="bold" />
+
+                <Spinner
+                    android:id="@+id/qualitySpinner"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_marginHorizontal="4dp" />
+
+                <Button android:id="@+id/btnFullscreen" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="⛶ ملء الشاشة" android:textColor="#E2E8F0" android:textSize="11sp" />
+                <Button android:id="@+id/btnTogglePanel" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="34dp" android:text="⚙ الإعدادات" android:textColor="#FFFFFF" android:backgroundTint="#4F46E5" android:textSize="11sp" />
+            </LinearLayout>
+        </HorizontalScrollView>
+    </LinearLayout>
+
+    <!-- Bottom Floating G-Buffer Switcher -->
+    <HorizontalScrollView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_margin="10dp"
+        android:background="#EE15181E"
+        android:padding="4dp"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="G-Buffer:"
+                android:textColor="#94A3B8"
+                android:textSize="11sp"
+                android:paddingHorizontal="6dp" />
+
+            <Button android:id="@+id/modePBR" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="32dp" android:text="PBR + PostFX" android:textColor="#090B0F" android:backgroundTint="#F59E0B" android:textSize="11sp" />
+            <Button android:id="@+id/modeAlbedo" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="32dp" android:text="Albedo" android:textColor="#CBD5E1" android:textSize="11sp" />
+            <Button android:id="@+id/modeNormal" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="32dp" android:text="Normal" android:textColor="#CBD5E1" android:textSize="11sp" />
+            <Button android:id="@+id/modeHeight" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="32dp" android:text="Height" android:textColor="#CBD5E1" android:textSize="11sp" />
+            <Button android:id="@+id/modeRoughness" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="32dp" android:text="Roughness" android:textColor="#CBD5E1" android:textSize="11sp" />
+            <Button android:id="@+id/modeMasks" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="32dp" android:text="الأقنعة &amp; الانحناء" android:textColor="#CBD5E1" android:textSize="11sp" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
+    <!-- Floating Settings Drawer -->
+    <LinearLayout
+        android:id="@+id/controlPanel"
+        android:layout_width="320dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="end"
+        android:layout_marginTop="96dp"
+        android:layout_marginBottom="56dp"
+        android:layout_marginEnd="10dp"
+        android:background="#F214171D"
+        android:orientation="vertical"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#181C23"
+            android:padding="10dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="RAGE-Style Material Console" android:textColor="#FBBF24" android:textSize="13sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Touch Orbit • 2-Finger Pan/Zoom (0.12m–65m)" android:textColor="#94A3B8" android:textSize="10sp" />
+            </LinearLayout>
+            <Button android:id="@+id/btnReset" style="?android:attr/buttonBarButtonStyle" android:layout_width="wrap_content" android:layout_height="30dp" android:text="ضبط" android:textColor="#E2E8F0" android:textSize="11sp" />
+            <Button android:id="@+id/btnClosePanel" style="?android:attr/buttonBarButtonStyle" android:layout_width="32dp" android:layout_height="30dp" android:text="✕" android:textColor="#E2E8F0" android:textSize="12sp" />
+        </LinearLayout>
+
+        <ScrollView
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:padding="10dp">
+            <LinearLayout
+                android:id="@+id/settingsContainer"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
+    </LinearLayout>
+
+    <!-- On-Screen Touch Driving Controls (Visible in Drive Mode) -->
+    <FrameLayout
+        android:id="@+id/driveControlsOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="110dp"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="54dp"
+        android:paddingHorizontal="16dp"
+        android:visibility="gone">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="start|center_vertical"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btnSteerLeft" android:layout_width="64dp" android:layout_height="56dp" android:text="◀" android:textSize="18sp" android:backgroundTint="#CC1E293B" android:textColor="#F8FAFC" />
+            <Button android:id="@+id/btnSteerRight" android:layout_width="64dp" android:layout_height="56dp" android:layout_marginStart="8dp" android:text="▶" android:textSize="18sp" android:backgroundTint="#CC1E293B" android:textColor="#F8FAFC" />
+        </LinearLayout>
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="end|center_vertical"
+            android:orientation="horizontal">
+            <Button android:id="@+id/btnBrake" android:layout_width="68dp" android:layout_height="56dp" android:text="كبح" android:textSize="12sp" android:backgroundTint="#CC991B1B" android:textColor="#FFFFFF" />
+            <Button android:id="@+id/btnGas" android:layout_width="72dp" android:layout_height="64dp" android:layout_marginStart="8dp" android:text="دعس" android:textSize="13sp" android:backgroundTint="#CC059669" android:textColor="#FFFFFF" />
+        </LinearLayout>
+    </FrameLayout>
+</FrameLayout>

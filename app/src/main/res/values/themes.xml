@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.HighwayVulkan" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="android:windowFullscreen">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">#05070B</item>
+    </style>
+</resources>

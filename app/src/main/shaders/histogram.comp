@@ -1,0 +1,25 @@
+#version 450
+// Luminance histogram for auto-exposure. 256 log bins over [-8, +8] EV.
+// Dispatched at 1/4 resolution over the HDR composite; read back next
+// frame on CPU (no stall), smoothed with asymmetric time constants.
+layout(local_size_x = 16, local_size_y = 16) in;
+
+layout(set = 0, binding = 0) uniform HistUBO {
+    vec2 uResolution;
+    vec2 pad;
+} ubo;
+layout(set = 0, binding = 1) uniform sampler2D uSceneTex;
+layout(std430, set = 0, binding = 2) buffer HistBuffer {
+    uint bins[256];
+};
+
+void main() {
+    ivec2 px = ivec2(gl_GlobalInvocationID.xy) * 4;
+    if (px.x >= int(ubo.uResolution.x) || px.y >= int(ubo.uResolution.y)) return;
+    vec2 uv = (vec2(px) + 0.5) / ubo.uResolution;
+    vec3 c = textureLod(uSceneTex, uv, 0.0).rgb;
+    float lum = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 1e-4);
+    float logLum = clamp(log2(lum), -8.0, 8.0);
+    uint binIdx = uint((logLum + 8.0) / 16.0 * 255.0);
+    atomicAdd(bins[binIdx], 1u);
+}

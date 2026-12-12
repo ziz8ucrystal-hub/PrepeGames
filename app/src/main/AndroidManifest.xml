@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-feature android:name="android.hardware.vulkan.level" android:value="1" android:required="false" />
+    <uses-feature android:name="android.hardware.vulkan.version" android:value="0x00401000" android:required="true" />
+
+    <application
+        android:allowBackup="true"
+        android:label="شيدر الطرق AAA (Vulkan)"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.HighwayVulkan">
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:screenOrientation="unspecified">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
