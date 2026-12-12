@@ -307,7 +307,7 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, Choreographer.
             backgroundTintList = android.content.res.ColorStateList.valueOf(Color.parseColor("#F59E0B"))
             setOnClickListener { nativeRegenerateCity((System.currentTimeMillis() and 0x7FFFFFFF).toInt()) }
         }
-        panelContent.addView(btnNewCity)
+        container.addView(btnNewCity)
 
         val exports = listOf(1 to "Albedo 2K PNG", 2 to "Normal 2K PNG", 3 to "Height 2K PNG", 4 to "Roughness 2K PNG")
         exports.forEach { (mode, label) ->
