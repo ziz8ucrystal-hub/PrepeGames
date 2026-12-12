@@ -86,3 +86,25 @@ Kept from A (better than B's equivalent):
 - Facade grammar modules, volumetric height fog, descriptor pool sizing (160 SSBO).
 
 Verification: all 23 shaders compile to SPIR-V with glslang (incl. brdf_lut.frag); vulkan_renderer.cpp passes g++ -std=c++17 -fsyntax-only against real Khronos Vulkan headers + Android/SLES stubs; world_manager.h syntax-clean. No NDK in VM — first Android Studio build + phone run is the real test.
+
+## 60 FPS + HTML-grade materials round (2026-12-12, phone verdict: 30 FPS boxy/washed/sparkly)
+Perf: Auto-60 dynamic resolution governor (internal HDR chain 0.55..tier-cap,
+EMA frame time, post upscales, HUD shows %); sky dome drawn LAST with depth
+test (FBM clouds only on uncovered pixels); effect pass skipped entirely when
+GTAO/SSR/DOF off (descriptors read sceneColor directly); clustered lights
+zero-count in daylight (empty fragment loop, fade in at dusk); 3 shadow
+cascades on <=High (far quadrant cleared=lit), shadow cull 95 m, main cull
+165 m, LOD detail 55 m, PCF 9->5 taps, POM 8 steps/14 m + self-shadow <9 m,
+cloud fbm 4 octaves + 2-step shadow march, single-tap cloud/puddle noise.
+Materials: road bake maps 2048 on High, stronger/wider alligator cracks,
+rich dark asphalt (deep binder, bright aggregate, near-black crack seams),
+specular AA (normal-variance roughness) + roughness floor + glint killed
+(0.992 threshold, <4 m, x0.35) = white sparkle gone; sidewalk darker with
+2 m slab joints/per-slab tone; concrete facades get real windows (3 m floors,
+1.6 m bays, recessed dark glass, frame, slab lines, lit rooms at dusk,
+axis-correct), glass curtain axis-correct + darker; richer facade palette
+(brick/sand/slate), deeper car paint/vegetation, ambient cut for shadow
+depth, post grade: black point + contrast S + vibrance + warm (his tuned look).
+Verified: all 23 shaders SPIR-V via glslang 16.7; vulkan_renderer.cpp +
+procedural_city.cpp g++ -std=c++17 -fsyntax-only vs Khronos Vulkan headers.
+60 FPS itself is only proven on the phone.

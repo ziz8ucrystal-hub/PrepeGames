@@ -29,7 +29,7 @@ float vnoise(vec2 p) {
 float fbm(vec2 p) {
     float v = 0.0, a = 0.5;
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 5; i++) { v += a * vnoise(p); p = rot * p * 2.03 + vec2(7.3, 13.1); a *= 0.5; }
+    for (int i = 0; i < 4; i++) { v += a * vnoise(p); p = rot * p * 2.03 + vec2(7.3, 13.1); a *= 0.5; }
     return v;
 }
 float airMass(float cosZenith) {
@@ -76,8 +76,8 @@ vec4 clouds(vec3 dir, vec3 sunDir, vec3 sunColor, float cover) {
     if (density <= 0.003) return vec4(0.0);
     vec2 sunStep = sunDir.xz * 0.14;
     float shadow = 0.0;
-    for (int i = 1; i <= 4; i++) shadow += fbm(uv * 1.15 + wind + sunStep * float(i));
-    shadow = clamp(1.0 - (shadow * 0.25 - 0.45) * 1.6, 0.25, 1.0);
+    for (int i = 1; i <= 2; i++) shadow += fbm(uv * 1.15 + wind + sunStep * float(i * 2));
+    shadow = clamp(1.0 - (shadow * 0.5 - 0.45) * 1.6, 0.25, 1.0);
     float hg = phaseMie(dot(dir, sunDir), 0.55) * 6.0;
     float dayF = clamp((sunDir.y + 0.10) / 0.30, 0.03, 1.0);
     vec3 lit = sunColor * (0.16 + hg * 0.55) * shadow;

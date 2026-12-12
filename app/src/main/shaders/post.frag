@@ -51,10 +51,15 @@ void main() {
     }
     col *= max(ubo.uExposure, 0.25); // histogram auto-exposure, floor from B
     col = ACESFitted(col);
-    col *= 0.96;
     col = pow(col, vec3(1.0 / 2.2));
-    col = mix(col, col * col * (3.0 - 2.0 * col), 0.16);
-    col.r *= 1.02; col.b *= 0.98;
+    // Rich grade (his tuned look): deep shadows, real contrast, saturated
+    // colour - never the washed flat default.
+    col = clamp((col - 0.035) / 0.93, 0.0, 1.0);            // black point
+    col = mix(col, col * col * (3.0 - 2.0 * col), 0.34);    // contrast S
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    float sat = 1.22 + 0.25 * (1.0 - abs(lum * 2.0 - 1.0)); // vibrance
+    col = clamp(mix(vec3(lum), col, sat), 0.0, 1.0);
+    col.r *= 1.045; col.g *= 1.005; col.b *= 0.955;         // warm sun
     // Subtle vignette (merged from B)
     vec2 vDist = vUv - 0.5;
     col *= 1.0 - dot(vDist, vDist) * 0.22;

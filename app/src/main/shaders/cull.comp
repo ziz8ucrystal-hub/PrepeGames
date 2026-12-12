@@ -66,8 +66,8 @@ void main() {
     if (dist - radius > ubo.uCameraPos.w) return;
 
     if (ubo.uEnableLOD == 1u && ubo.uCullMode == 0u) {
-        if (lodGroup == 1u && dist > 75.0) return;
-        if (lodGroup == 2u && dist <= 75.0) return;
+        if (lodGroup == 1u && dist > 55.0) return;
+        if (lodGroup == 2u && dist <= 55.0) return;
     } else if (ubo.uCullMode == 1u) {
         // Shadow pass uses LOD0 or always-on meshes within shadow frustum
         if (lodGroup == 2u) return;

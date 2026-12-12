@@ -324,6 +324,16 @@ private:
     int enableLOD = 1;
     int enableTAA = 1, enableBloom = 1;
     int currentQuality = 2; // high
+    // Dynamic resolution governor (Auto-60): internal HDR targets render
+    // at renderScale of the swapchain; post upscales. Scale adapts by
+    // frame-time EMA between 0.55 and the quality tier's cap.
+    float renderScale = 0.80f;
+    float frameMsEma = 16.7f;
+    int governorCooldown = 0;
+    bool effectPassNeeded() const {
+        return effectParams.uEnableGTAO == 1 || effectParams.uEnableSSR == 1 ||
+               effectParams.uDofAmount > 0.001f;
+    }
     int shadowRes = 2048;
     bool shadowEnabled = true;
     bool bakePending = false;

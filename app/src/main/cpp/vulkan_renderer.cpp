@@ -572,8 +572,9 @@ bool VulkanRenderer::createRenderTargets() {
         fbShadow = createFB(ctx.device, rpShadow, {shadowImage.view}, 2048, 2048);
     }
 
-    uint32_t w = std::max(2u, ctx.swapchainExtent.width);
-    uint32_t h = std::max(2u, ctx.swapchainExtent.height);
+    // Internal HDR chain at governor scale; post pass upscales to swapchain.
+    uint32_t w = std::max(2u, static_cast<uint32_t>(ctx.swapchainExtent.width * renderScale));
+    uint32_t h = std::max(2u, static_cast<uint32_t>(ctx.swapchainExtent.height * renderScale));
 
     auto createHDRTarget = [&](uint32_t rw, uint32_t rh, VulkanImage& img, VkFramebuffer& fb) {
         img = ctx.createImage(rw, rh, 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT,
@@ -750,8 +751,11 @@ void VulkanRenderer::updateDescriptors() {
     writeUBO(dsBake, 0, uboBakeBuf);
     writeUBO(dsProbe, 0, uboProbeBuf);
 
-    const VulkanImage& mapA = (currentQuality == 0) ? texA_Low : (currentQuality == 3 ? texA_Epic : texA_Med);
-    const VulkanImage& mapB = (currentQuality == 0) ? texB_Low : (currentQuality == 3 ? texB_Epic : texB_Med);
+    const VulkanImage& mapA = (currentQuality == 0) ? texA_Low : (currentQuality >= 2 ? texA_Epic : texA_Med);
+    const VulkanImage& mapB = (currentQuality == 0) ? texB_Low : (currentQuality >= 2 ? texB_Epic : texB_Med);
+    // When GTAO/SSR/DOF are all off the effect pass is a pure copy: skip it
+    // entirely and feed TAA/post/histogram straight from sceneColor.
+    const VulkanImage& compSrc = effectPassNeeded() ? compositeColor : sceneColor;
 
     for (int i = 0; i < MAX_FRAMES_IN_FLIGHT; ++i) {
         writeUBO(dsSky[i], 0, uboSkyBuf[i]);
@@ -807,7 +811,7 @@ void VulkanRenderer::updateDescriptors() {
         writeSSBO(dsCluster[i], 2, ssboClusters[i]);
 
         writeUBO(dsHistogram[i], 0, uboHistBuf[i]);
-        writeImg(dsHistogram[i], 1, compositeColor);
+        writeImg(dsHistogram[i], 1, compSrc);
         writeSSBO(dsHistogram[i], 2, ssboHistogram[i]);
 
         writeUBO(dsBloom[i], 0, uboBloomBuf[i]);
@@ -818,12 +822,12 @@ void VulkanRenderer::updateDescriptors() {
         writeImg(dsEffect[i], 2, sceneDepth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 
         writeUBO(dsTaaA[i], 0, uboTaaBuf[i]);
-        writeImg(dsTaaA[i], 1, compositeColor);
+        writeImg(dsTaaA[i], 1, compSrc);
         writeImg(dsTaaA[i], 2, historyColorA);
         writeImg(dsTaaA[i], 3, sceneDepth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 
         writeUBO(dsTaaB[i], 0, uboTaaBuf[i]);
-        writeImg(dsTaaB[i], 1, compositeColor);
+        writeImg(dsTaaB[i], 1, compSrc);
         writeImg(dsTaaB[i], 2, historyColorB);
         writeImg(dsTaaB[i], 3, sceneDepth, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 
@@ -836,7 +840,7 @@ void VulkanRenderer::updateDescriptors() {
         writeImg(dsPostB[i], 2, bloomColor);
 
         writeUBO(dsPostComp[i], 0, uboPostBuf[i]);
-        writeImg(dsPostComp[i], 1, compositeColor);
+        writeImg(dsPostComp[i], 1, compSrc);
         writeImg(dsPostComp[i], 2, bloomColor);
     }
 }
@@ -864,11 +868,11 @@ void VulkanRenderer::bakeDetailMap() {
 }
 
 void VulkanRenderer::bakeRoadMaps(bool highRes) {
-    uint32_t sz = (!highRes || currentQuality == 0) ? 512 : (currentQuality == 3 ? 2048 : 1024);
-    VkFramebuffer fbA = (!highRes || currentQuality == 0) ? fbBakeALow : (currentQuality == 3 ? fbBakeAEpic : fbBakeAMed);
-    VkFramebuffer fbB = (!highRes || currentQuality == 0) ? fbBakeBLow : (currentQuality == 3 ? fbBakeBEpic : fbBakeBMed);
-    VulkanImage& imgA = (!highRes || currentQuality == 0) ? texA_Low : (currentQuality == 3 ? texA_Epic : texA_Med);
-    VulkanImage& imgB = (!highRes || currentQuality == 0) ? texB_Low : (currentQuality == 3 ? texB_Epic : texB_Med);
+    uint32_t sz = (!highRes || currentQuality == 0) ? 512 : (currentQuality >= 2 ? 2048 : 1024);
+    VkFramebuffer fbA = (!highRes || currentQuality == 0) ? fbBakeALow : (currentQuality >= 2 ? fbBakeAEpic : fbBakeAMed);
+    VkFramebuffer fbB = (!highRes || currentQuality == 0) ? fbBakeBLow : (currentQuality >= 2 ? fbBakeBEpic : fbBakeBMed);
+    VulkanImage& imgA = (!highRes || currentQuality == 0) ? texA_Low : (currentQuality >= 2 ? texA_Epic : texA_Med);
+    VulkanImage& imgB = (!highRes || currentQuality == 0) ? texB_Low : (currentQuality >= 2 ? texB_Epic : texB_Med);
 
     VkCommandBuffer cmd = ctx.beginSingleTimeCommands();
     auto runPass = [&](int pass, VkFramebuffer fb, VulkanImage& img) {
@@ -1005,8 +1009,31 @@ void VulkanRenderer::renderFrame() {
 
     auto now = std::chrono::steady_clock::now();
     float elapsed = std::chrono::duration<float>(now - startTime).count();
-    float dt = std::min(0.05f, std::chrono::duration<float>(now - lastFrameTime).count());
+    float rawDt = std::chrono::duration<float>(now - lastFrameTime).count();
+    float dt = std::min(0.05f, rawDt);
     lastFrameTime = now;
+
+    // Auto-60 dynamic resolution governor: frame-time EMA drives the
+    // internal render scale (0.55..tier cap). Changes are rate-limited
+    // and recreate only the HDR chain; post upscales to the panel.
+    if (rawDt > 0.001f && rawDt < 0.25f)
+        frameMsEma += (rawDt * 1000.0f - frameMsEma) * 0.06f;
+    if (governorCooldown > 0) --governorCooldown;
+    if (governorCooldown == 0 && frameIdx > 20) {
+        float cap = (currentQuality == 0) ? 0.65f : (currentQuality == 1) ? 0.80f : 1.0f;
+        float next = renderScale;
+        if (frameMsEma > 17.8f) next = std::max(0.55f, renderScale - 0.07f);
+        else if (frameMsEma < 13.2f) next = std::min(cap, renderScale + 0.05f);
+        if (std::abs(next - renderScale) > 0.001f) {
+            renderScale = next;
+            governorCooldown = 45;
+            vkDeviceWaitIdle(ctx.device);
+            destroyRenderTargets();
+            createRenderTargets();
+            updateDescriptors();
+            resetTAAHistory();
+        }
+    }
 
     if (camAnimating) {
         camTarget = Vec3::lerp(camTarget, camDestTarget, 0.12f);
@@ -1031,9 +1058,11 @@ void VulkanRenderer::renderFrame() {
     audio.update(physics.playerCar.speedKmh, physics.playerCar.throttleInput, driveMode, world.getNearestTrafficDist(camPos));
     world.clampCamera(camPos, camTarget);
 
-    uint32_t w = std::max(2u, ctx.swapchainExtent.width);
-    uint32_t h = std::max(2u, ctx.swapchainExtent.height);
-    float aspect = static_cast<float>(w) / static_cast<float>(h);
+    uint32_t swapW = std::max(2u, ctx.swapchainExtent.width);
+    uint32_t swapH = std::max(2u, ctx.swapchainExtent.height);
+    uint32_t w = std::max(2u, static_cast<uint32_t>(swapW * renderScale));
+    uint32_t h = std::max(2u, static_cast<uint32_t>(swapH * renderScale));
+    float aspect = static_cast<float>(swapW) / static_cast<float>(swapH);
 
     Mat4 view = Mat4::lookAt(camPos, camTarget, {0, 1, 0});
     Mat4 projNoJitter = Mat4::perspectiveVulkan(46.0f, aspect, 0.05f, 280.0f);
@@ -1129,7 +1158,7 @@ void VulkanRenderer::renderFrame() {
 
     CullUBO cullMain{};
     Mat4::extractFrustumPlanes(viewProjNoJitter, cullMain.uFrustumPlanes);
-    cullMain.uCameraPos = {camPos.x, camPos.y, camPos.z, 230.0f};
+    cullMain.uCameraPos = {camPos.x, camPos.y, camPos.z, 165.0f};
     cullMain.uTotalInstances = totalInst;
     cullMain.uMaxPerBatch = MAX_PER_BATCH;
     cullMain.uCullMode = 0;
@@ -1138,7 +1167,7 @@ void VulkanRenderer::renderFrame() {
 
     CullUBO cullShadow{};
     Mat4::extractFrustumPlanes(shadowVP, cullShadow.uFrustumPlanes);
-    cullShadow.uCameraPos = {camPos.x, camPos.y, camPos.z, 180.0f};
+    cullShadow.uCameraPos = {camPos.x, camPos.y, camPos.z, 95.0f};
     cullShadow.uTotalInstances = totalInst;
     cullShadow.uMaxPerBatch = MAX_PER_BATCH;
     cullShadow.uCullMode = 1;
@@ -1204,6 +1233,10 @@ void VulkanRenderer::renderFrame() {
     {
         lighting::GPULight lights[lighting::MAX_GPU_LIGHTS];
         uint32_t nl = 0;
+        // In full daylight clustered lights contribute ~nothing but cost a
+        // per-fragment loop everywhere: submit zero lights (cull writes
+        // count=0), they fade back in automatically at dusk.
+        if (nightF > 0.03f) {
         float lampI = 26.0f * nightF + 0.6f;
         float zBase = std::floor(camTarget.z / 14.0f) * 14.0f;
         for (int i = -8; i <= 8 && nl < lighting::MAX_GPU_LIGHTS; ++i) {
@@ -1222,6 +1255,7 @@ void VulkanRenderer::renderFrame() {
             if (nl < lighting::MAX_GPU_LIGHTS)
                 lights[nl++] = {{-side * 22.0f, 14.0f, z + 12.0f, 30.0f}, {1.0f, 0.75f, 0.45f, 11.0f * nightF},
                                 {0.0f, -1.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f, 0.0f}};
+        }
         }
         gpuLightCount = nl;
         writeBuf(ssboLights[fi], lights, nl * sizeof(lighting::GPULight));
@@ -1297,7 +1331,8 @@ void VulkanRenderer::renderFrame() {
         shClear.depthStencil = {1.0f, 0};
         VkRenderPassBeginInfo rpSh{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rpShadow, fbShadow, {{0,0}, {2048, 2048}}, 1, &shClear};
         vkCmdBeginRenderPass(cmd, &rpSh, VK_SUBPASS_CONTENTS_INLINE);
-        for (int c = 0; c < 4; ++c) {
+        int cascadeCount = (currentQuality >= 3) ? 4 : 3;
+        for (int c = 0; c < cascadeCount; ++c) {
             VkViewport vp{static_cast<float>((c % 2) * 1024), static_cast<float>((c / 2) * 1024), 1024.0f, 1024.0f, 0.0f, 1.0f};
             VkRect2D sc{{(c % 2) * 1024, (c / 2) * 1024}, {1024, 1024}};
             vkCmdSetViewport(cmd, 0, 1, &vp);
@@ -1330,12 +1365,6 @@ void VulkanRenderer::renderFrame() {
         VkRenderPassBeginInfo rpSc{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rpSceneHDR, fbScene, {{0,0}, {w, h}}, 2, clears};
         vkCmdBeginRenderPass(cmd, &rpSc, VK_SUBPASS_CONTENTS_INLINE);
         setVP(cmd, w, h);
-
-        // Sky Dome
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeSky);
-        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, plSky, 0, 1, &dsSky[fi], 0, nullptr);
-        bindMesh(meshSky);
-        vkCmdDrawIndexed(cmd, meshSky.indexCount, 1, 0, 0, 0);
 
         // Infinite Snapped Road & Curb (tiles seamlessly every 24m in Z)
         float roadSnapZ = std::floor(camTarget.z / 24.0f) * 24.0f;
@@ -1380,6 +1409,14 @@ void VulkanRenderer::renderFrame() {
             vkCmdDrawIndexed(cmd, meshSkinnedNPC.indexCount, npcCount, 0, 0, 0);
         }
 
+        // Sky dome LAST: depth test (LESS_OR_EQUAL, no write) means the
+        // expensive FBM-cloud shader only runs on pixels not covered by
+        // road/city instead of the whole screen before overdraw.
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeSky);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, plSky, 0, 1, &dsSky[fi], 0, nullptr);
+        bindMesh(meshSky);
+        vkCmdDrawIndexed(cmd, meshSky.indexCount, 1, 0, 0, 0);
+
         vkCmdEndRenderPass(cmd);
     }
 
@@ -1401,7 +1438,9 @@ void VulkanRenderer::renderFrame() {
     }
 
     // 4. Stage A: Linear GTAO + Depth SSR -> compositeColor
-    {
+    // Skipped entirely when all three are off (descriptors then read
+    // sceneColor directly) - saves a full-res HDR copy pass per frame.
+    if (effectPassNeeded()) {
         VkRenderPassBeginInfo rpEf{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, rpHDRColor, fbComposite, {{0,0}, {w, h}}, 0, nullptr};
         vkCmdBeginRenderPass(cmd, &rpEf, VK_SUBPASS_CONTENTS_INLINE);
         setVP(cmd, w, h);
@@ -1453,9 +1492,9 @@ void VulkanRenderer::renderFrame() {
         VkClearValue clear{};
         clear.color = {{0, 0, 0, 1}};
         VkRenderPassBeginInfo rpSw{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, nullptr, ctx.swapchainRenderPass,
-                                   ctx.swapchainFramebuffers[imgIdx], {{0,0}, {w, h}}, 1, &clear};
+                                   ctx.swapchainFramebuffers[imgIdx], {{0,0}, {swapW, swapH}}, 1, &clear};
         vkCmdBeginRenderPass(cmd, &rpSw, VK_SUBPASS_CONTENTS_INLINE);
-        setVP(cmd, w, h);
+        setVP(cmd, swapW, swapH);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipePost);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, plPost, 0, 1, &postDS, 0, nullptr);
         bindMesh(meshQuad);
@@ -1559,6 +1598,7 @@ void VulkanRenderer::applyQualityTier(int tier) {
         roadParams.uPomMaxSteps = 6;
         enableTAA = 0; enableBloom = 0;
         effectParams.uEnableGTAO = 0; effectParams.uEnableSSR = 0;
+        renderScale = 0.60f;
         world.setStreamRadius(1);
     } else if (currentQuality == 1) {
         shadowEnabled = true; shadowRes = 1024;
@@ -1566,24 +1606,29 @@ void VulkanRenderer::applyQualityTier(int tier) {
         roadParams.uPomMaxSteps = 10;
         enableTAA = 1; enableBloom = 1;
         effectParams.uEnableGTAO = 0; effectParams.uEnableSSR = 0;
+        renderScale = 0.72f;
         world.setStreamRadius(2);
     } else if (currentQuality == 2) {
         shadowEnabled = true; shadowRes = 2048;
         roadParams.uUseProbe = 1;
-        roadParams.uPomMaxSteps = 12;
+        roadParams.uPomMaxSteps = 8;
         enableTAA = 1; enableBloom = 1;
         effectParams.uEnableGTAO = 0; effectParams.uEnableSSR = 0;
+        renderScale = 0.80f; // governor raises toward 1.0 when headroom allows
         world.setStreamRadius(2);
     } else {
         shadowEnabled = true; shadowRes = 2048;
         roadParams.uUseProbe = 1;
-        roadParams.uPomMaxSteps = 16;
+        roadParams.uPomMaxSteps = 12;
+        renderScale = 1.0f;
         enableTAA = 1; enableBloom = 1;
         effectParams.uEnableGTAO = 1; effectParams.uEnableSSR = 1;
         world.setStreamRadius(3);
     }
     if (initialized) {
         vkDeviceWaitIdle(ctx.device);
+        destroyRenderTargets();
+        createRenderTargets();
         updateDescriptors();
     }
     bakeRoadMaps(true);
@@ -1618,12 +1663,17 @@ void VulkanRenderer::setSunParams(float elevDeg, float azimDeg, float cloudShado
 
 void VulkanRenderer::setPostParams(int taa, int ssr, int gtao, int bloom, float bloomStr, float dofAmt) {
     if (enableTAA != taa) resetTAAHistory();
+    bool wasNeeded = effectPassNeeded();
     enableTAA = taa;
     effectParams.uEnableSSR = ssr;
     effectParams.uEnableGTAO = gtao;
     enableBloom = bloom;
     bloomStrength = bloomStr;
     effectParams.uDofAmount = dofAmt;
+    if (initialized && wasNeeded != effectPassNeeded()) {
+        vkDeviceWaitIdle(ctx.device);
+        updateDescriptors(); // repoint TAA/post/histogram compSrc
+    }
 }
 
 void VulkanRenderer::setCityParams(float density, float speedMul, int lodOn, int streamRad) {
@@ -1725,12 +1775,12 @@ std::string VulkanRenderer::getHudStats() const {
     char buf[240];
     if (driveMode) {
         std::snprintf(buf, sizeof(buf),
-                      "FPS: %d | %.0f km/h | Chunks: %d | Inst: %u | NPCs: %d",
-                      currentFps, physics.playerCar.speedKmh, world.getActiveChunkCount(), lastOpaqueCount, animSystem.getNPCCount());
+                      "FPS: %d | %.0f km/h | Chunks: %d | Inst: %u | NPCs: %d | %.0f%%",
+                      currentFps, physics.playerCar.speedKmh, world.getActiveChunkCount(), lastOpaqueCount, animSystem.getNPCCount(), renderScale * 100.0f);
     } else {
         std::snprintf(buf, sizeof(buf),
-                      "FPS: %d | ECS: %zu | Chunks: %d | Cars: %d | NPCs: %d | %.1fm",
-                      currentFps, world.getECSEntityCount(), world.getActiveChunkCount(), world.getVehicleCount(), animSystem.getNPCCount(), dist);
+                      "FPS: %d | ECS: %zu | Chunks: %d | Cars: %d | NPCs: %d | %.1fm | %.0f%%",
+                      currentFps, world.getECSEntityCount(), world.getActiveChunkCount(), world.getVehicleCount(), animSystem.getNPCCount(), dist, renderScale * 100.0f);
     }
     return std::string(buf);
 }

@@ -69,8 +69,8 @@ vec2 worldToMapUV(vec2 xz) {
 }
 
 vec2 parallaxOcclusion(vec2 uv, vec3 viewDirTS, float camDist) {
-    if (ubo.uPomDepth <= 0.001 || ubo.uIsBaking == 1 || camDist > 22.0) return uv;
-    float pomScale = ubo.uPomDepth * smoothstep(22.0, 3.5, camDist);
+    if (ubo.uPomDepth <= 0.001 || ubo.uIsBaking == 1 || camDist > 14.0) return uv;
+    float pomScale = ubo.uPomDepth * smoothstep(14.0, 3.0, camDist);
     if (pomScale <= 0.0005) return uv;
 
     float maxL = float(ubo.uPomMaxSteps);
@@ -132,12 +132,12 @@ float sampleCSM(vec3 worldPos, vec3 N, vec3 L, float camDist) {
     float bias = max(0.0006 * (1.0 - max(dot(N, L), 0.0)), 0.00015) * float(cascade + 1);
     float radius = (cascade == 0) ? 1.6 : 1.0;
     float shadow = 0.0;
-    for (int x = -1; x <= 1; x++)
-        for (int y = -1; y <= 1; y++) {
-            float depth = texture(uShadowMap, atlasUV + vec2(float(x), float(y)) * texel * radius).r;
-            shadow += (proj.z - bias > depth) ? 0.12 : 1.0;
-        }
-    shadow /= 9.0;
+    const vec2 pcfOff[5] = vec2[5](vec2(0.0,0.0), vec2(1.0,0.0), vec2(-1.0,0.0), vec2(0.0,1.0), vec2(0.0,-1.0));
+    for (int i = 0; i < 5; i++) {
+        float depth = texture(uShadowMap, atlasUV + pcfOff[i] * texel * radius).r;
+        shadow += (proj.z - bias > depth) ? 0.12 : 1.0;
+    }
+    shadow /= 5.0;
     float edgeFade = smoothstep(0.0, 0.06, uv.x) * smoothstep(1.0, 0.94, uv.x)
                    * smoothstep(0.0, 0.06, uv.y) * smoothstep(1.0, 0.94, uv.y);
     return mix(1.0, shadow, edgeFade);
@@ -218,16 +218,26 @@ void main() {
 
     vec3 baseNormalTS = normalize(vec3(-dHdx * ubo.uNormalStrength * 0.08, -dHdz * ubo.uNormalStrength * 0.08, 1.0));
 
-    float detailFade = ubo.uIsBaking == 1 ? 1.0 : smoothstep(12.0, 0.35, camDist);
-    vec2 dnXY = (detailSample.rg * 2.0 - 1.0) * (ubo.uDetailStrength * detailFade * 1.45);
+    float detailFade = ubo.uIsBaking == 1 ? 1.0 : smoothstep(7.0, 0.35, camDist);
+    vec2 dnXY = (detailSample.rg * 2.0 - 1.0) * (ubo.uDetailStrength * detailFade * 0.80);
     vec3 finalNormalTS = blendRNM(baseNormalTS, normalize(vec3(dnXY, 1.0)));
 
-    vec3 asphaltAlbedo = mix(vec3(0.062, 0.065, 0.072), vec3(0.165, 0.170, 0.180), aggregate * 0.72);
-    asphaltAlbedo = mix(asphaltAlbedo, vec3(0.040, 0.042, 0.046), tireRutMask * 0.55);
-    asphaltAlbedo *= mix(0.88, 1.18, curvature);
+    // Rich dark asphalt (HTML-demo look): deep binder, bright aggregate
+    // stones, cracks read as near-black seams with worn pale rims.
+    float stoneVar = aggregate * aggregate;
+    vec3 asphaltAlbedo = mix(vec3(0.030, 0.031, 0.036), vec3(0.150, 0.148, 0.145), stoneVar * 0.85);
+    asphaltAlbedo = mix(asphaltAlbedo, vec3(0.022, 0.023, 0.027), tireRutMask * 0.55);
+    asphaltAlbedo *= mix(0.82, 1.22, curvature);
+    asphaltAlbedo *= 1.0 - macroCrackMask * 0.62 - microCrackMask * 0.35;
 
-    vec3 concreteBase = mix(vec3(0.36, 0.35, 0.33), vec3(0.45, 0.44, 0.41), aggregate * 0.65);
-    concreteBase = mix(concreteBase, vec3(0.54, 0.52, 0.49), chipMask * 0.65 + smoothstep(0.55, 0.85, curvature) * 0.12);
+    vec3 concreteBase = mix(vec3(0.20, 0.195, 0.185), vec3(0.33, 0.32, 0.30), aggregate * 0.70);
+    concreteBase = mix(concreteBase, vec3(0.42, 0.40, 0.37), chipMask * 0.65 + smoothstep(0.55, 0.85, curvature) * 0.12);
+    // Sidewalk slab joints: 2 m slabs, dark seams + per-slab tone shift.
+    float slabTone = 0.92 + 0.16 * hash21(vec2(floor(roadCoord.y * 0.5), 7.0));
+    float jointZ = 1.0 - smoothstep(0.012, 0.030, abs(fract(roadCoord.y * 0.5) - 0.5) * 2.0);
+    float jointX = 1.0 - smoothstep(0.012, 0.030, abs(worldX - 6.05));
+    concreteBase *= slabTone * (1.0 - max(jointZ, jointX) * 0.55);
+    concreteBase *= 1.0 - macroCrackMask * 0.35;
     vec3 albedo = mix(asphaltAlbedo, concreteBase, isSidewalk);
 
     float paintAlpha = 0.0;
@@ -270,7 +280,7 @@ void main() {
     float clearCoat = tarMask * 0.55;
     float slope = length(vec2(dHdx, dHdz));
     if (ubo.uWetness > 0.005) {
-        float puddleNoise = textureBomb(uDetailMap, uv * 2.5).a;
+        float puddleNoise = texture(uDetailMap, uv * 2.5).a;
         float waterLevel = 0.48 + ubo.uWetness * 0.23 + puddleNoise * 0.08 - slope * 0.04;
         float puddleMask = clamp((waterLevel - height) / 0.055, 0.0, 1.0) * smoothstep(0.12, 0.50, ubo.uWetness);
         float dampMask = clamp(ubo.uWetness * 1.35, 0.0, 1.0);
@@ -290,6 +300,11 @@ void main() {
     }
 
     vec3 N_world = normalize(TBN * finalNormalTS);
+    // Specular AA + roughness floor: normal variance inside the pixel
+    // widens the GGX lobe instead of sparkling (the white-noise asphalt).
+    float normalVar = length(fwidth(N_world));
+    roughness = clamp(roughness + normalVar * 0.55, 0.30, 1.0);
+    if (ubo.uWetness > 0.50) roughness = clamp(roughness, 0.05, 1.0); // puddles stay mirror
 
     if (ubo.uDebugMode == 1) { outColor = vec4(pow(albedo, vec3(1.0 / 2.2)), 1.0); return; }
     if (ubo.uDebugMode == 2) { outColor = vec4(finalNormalTS * 0.5 + 0.5, 1.0); return; }
@@ -299,11 +314,11 @@ void main() {
 
     float cloudProj = 1.0;
     if (ubo.uCloudShadow > 0.01 && ubo.uIsBaking == 0) {
-        float cShadow = textureBomb(uDetailMap, roadCoord * 0.035 + vec2(ubo.uTime * 0.012, ubo.uTime * 0.006)).a;
+        float cShadow = texture(uDetailMap, roadCoord * 0.035 + vec2(ubo.uTime * 0.012, ubo.uTime * 0.006)).a;
         cloudProj = 1.0 - smoothstep(0.45, 0.78, cShadow) * ubo.uCloudShadow * 0.55;
     }
 
-    float shadow = pomSelfShadow(uv, height, L_ts) * sampleCSM(vWorldPos, N_world, sunDir, camDist) * cloudProj;
+    float shadow = (camDist < 9.0 ? pomSelfShadow(uv, height, L_ts) : 1.0) * sampleCSM(vWorldPos, N_world, sunDir, camDist) * cloudProj;
 
     vec3 L = sunDir;
     vec3 V = V_world;
@@ -331,16 +346,17 @@ void main() {
     vec3 probeIrrad = (ubo.uUseProbe == 1 && ubo.uIsBaking == 0) ? textureLod(uEnvProbe, N_world, 7.0).rgb : vec3(0.24, 0.29, 0.38);
     vec2 brdfLut = texture(uBRDFLut, vec2(NdotV, roughness)).rg;
     vec3 envSpec = probeRefl * (F0 * brdfLut.x + brdfLut.y) * specOcc;
-    vec3 ambient = albedo * mix(vec3(0.12, 0.15, 0.20), probeIrrad * 0.85, 0.72) * microAO;
+    vec3 ambient = albedo * mix(vec3(0.07, 0.09, 0.13), probeIrrad * 0.55, 0.72) * microAO;
 
     float glintCell = hash21(floor(roadCoord * 140.0));
-    float glintSpec = pow(max(dot(N_world, H), 0.0), 48.0) * step(0.965, glintCell) * (1.0 - isSidewalk) * (1.0 - dirtMask);
+    float glintSpec = pow(max(dot(N_world, H), 0.0), 48.0) * step(0.992, glintCell)
+                    * (1.0 - isSidewalk) * (1.0 - dirtMask) * smoothstep(4.0, 1.0, camDist);
     float studZ = abs(fract(roadCoord.y * 0.25) - 0.5) * 4.0;
     float studX = min(abs(roadCoord.x + 1.76), abs(roadCoord.x - 0.15));
     float studMask = (1.0 - smoothstep(0.035, 0.05, length(vec2(studX, studZ)))) * (1.0 - isSidewalk);
     vec3 studGlow = vec3(1.0, 0.78, 0.25) * studMask * (0.35 + 1.8 * pow(max(dot(N_world, H), 0.0), 12.0));
 
-    vec3 color = ambient + Lo + evalClusteredLights(vWorldPos, N_world, V, albedo, roughness, 0.0, clearCoat, gl_FragCoord.xy, ubo.uResolution.xy, camDist) + envSpec * (0.75 + clearCoat * 0.5) + vec3(1.0, 0.95, 0.85) * glintSpec * 1.8 + studGlow;
+    vec3 color = ambient + Lo + evalClusteredLights(vWorldPos, N_world, V, albedo, roughness, 0.0, clearCoat, gl_FragCoord.xy, ubo.uResolution.xy, camDist) + envSpec * (0.75 + clearCoat * 0.5) + vec3(1.0, 0.95, 0.85) * glintSpec * 0.35 + studGlow;
 
     if (ubo.uIsBaking == 0)
         color = applyHeightFog(color, vWorldPos, ubo.uCameraPos.xyz,

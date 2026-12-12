@@ -98,15 +98,15 @@ void main() {
     vec2 pWarpedMicro = p * 2.6 + warpHigh * (0.22 * ubo.uWarpStrength);
 
     vec3 vMacro = voronoiEdge(pWarpedMacro);
-    float crackRegion = smoothstep(0.32, 0.72, fbm(p * 0.28 + vec2(12.4, 5.1)));
-    float macroWidth = 0.016 + 0.014 * ubo.uMacroCrack;
+    float crackRegion = smoothstep(0.22, 0.58, fbm(p * 0.28 + vec2(12.4, 5.1)));
+    float macroWidth = 0.022 + 0.020 * ubo.uMacroCrack;
     float macroMask = clamp((1.0 - smoothstep(0.0, macroWidth, vMacro.x)) * crackRegion * clamp(ubo.uMacroCrack, 0.0, 1.5), 0.0, 1.0);
     float macroRim = smoothstep(macroWidth * 0.8, macroWidth * 1.9, vMacro.x)
                    * (1.0 - smoothstep(macroWidth * 1.9, macroWidth * 4.2, vMacro.x))
                    * crackRegion * clamp(ubo.uMacroCrack, 0.0, 1.2);
 
     vec3 vMicro = voronoiEdge(pWarpedMicro);
-    float microWidth = 0.0085;
+    float microWidth = 0.011;
     float microZone = clamp(crackRegion * 0.6 + smoothstep(0.18, 0.0, vMacro.x), 0.0, 1.0);
     float microMask = clamp((1.0 - smoothstep(0.0, microWidth, vMicro.x)) * microZone * clamp(ubo.uMicroCrack, 0.0, 1.5), 0.0, 1.0);
 
@@ -130,7 +130,7 @@ void main() {
     float rumbleGroove = smoothstep(0.25, 0.55, sin(p.y * 26.0)) * rumbleZone;
 
     float asphaltH = 0.58 + macroUndulation + stone * 0.14 - ruts * 0.05 - rumbleGroove * 0.09;
-    asphaltH += macroRim * 0.055 - openMacroMask * 0.42 - microMask * 0.22 + tarMask * 0.035;
+    asphaltH += macroRim * 0.075 - openMacroMask * 0.50 - microMask * 0.26 + tarMask * 0.035;
 
     float slabZ = fract(p.y * 0.5);
     float jointDistZ = min(slabZ, 1.0 - slabZ) * 2.0;

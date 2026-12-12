@@ -59,12 +59,12 @@ float sampleCSM(vec3 worldPos, vec3 N, vec3 L, float camDist) {
     float bias = max(0.0006 * (1.0 - max(dot(N, L), 0.0)), 0.00015) * float(cascade + 1);
     float radius = (cascade == 0) ? 1.6 : 1.0;
     float shadow = 0.0;
-    for (int x = -1; x <= 1; x++)
-        for (int y = -1; y <= 1; y++) {
-            float depth = texture(uShadowMap, atlasUV + vec2(float(x), float(y)) * texel * radius).r;
-            shadow += (proj.z - bias > depth) ? 0.12 : 1.0;
-        }
-    shadow /= 9.0;
+    const vec2 pcfOff[5] = vec2[5](vec2(0.0,0.0), vec2(1.0,0.0), vec2(-1.0,0.0), vec2(0.0,1.0), vec2(0.0,-1.0));
+    for (int i = 0; i < 5; i++) {
+        float depth = texture(uShadowMap, atlasUV + pcfOff[i] * texel * radius).r;
+        shadow += (proj.z - bias > depth) ? 0.12 : 1.0;
+    }
+    shadow /= 5.0;
     float edgeFade = smoothstep(0.0, 0.06, uv.x) * smoothstep(1.0, 0.94, uv.x)
                    * smoothstep(0.0, 0.06, uv.y) * smoothstep(1.0, 0.94, uv.y);
     return mix(1.0, shadow, edgeFade);
@@ -100,16 +100,44 @@ void main() {
 
     // Material-specific AAA procedural surface detail
     if (matId == 0) {
-        // 0 = Architectural Concrete / Masonry
-        vec2 panel = fract(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * 0.25);
-        float seam = smoothstep(0.0, 0.03, min(panel.x, panel.y));
-        float grime = smoothstep(3.2, 0.0, vWorldPos.y) * 0.25;
-        float grain = hash21(floor(vWorldPos.xz * 12.0 + vWorldPos.y * 8.0)) * 0.08;
-        albedo *= (0.86 + 0.14 * seam) * (1.0 - grime) * (0.95 + grain);
-        roughness = clamp(roughness + grain * 0.5, 0.4, 0.98);
+        // 0 = Architectural Concrete / Masonry with a real window facade:
+        // 3 m floors, 1.6 m bays, recessed dark glass, frame + sill shadow,
+        // per-room variation, warm lit rooms at dusk. Axis picked from the
+        // face normal so windows sit flat on each wall (no diagonal smear).
+        float grime = smoothstep(3.2, 0.0, vWorldPos.y) * 0.30;
+        float grain = hash21(floor(vWorldPos.xz * 12.0 + vWorldPos.y * 8.0)) * 0.06;
+        albedo *= (1.0 - grime) * (0.96 + grain);
+        roughness = clamp(roughness + grain * 0.5, 0.45, 0.98);
+        if (abs(N.y) < 0.55) {
+            float u = (abs(N.x) > abs(N.z)) ? vWorldPos.z : vWorldPos.x;
+            vec2 cell = vec2(u / 1.6, vWorldPos.y / 3.0);
+            vec2 cellId = floor(cell);
+            vec2 f = fract(cell);
+            // window opening inside the bay
+            vec2 wMin = vec2(0.22, 0.30), wMax = vec2(0.78, 0.82);
+            float inWin = step(wMin.x, f.x) * step(f.x, wMax.x)
+                        * step(wMin.y, f.y) * step(f.y, wMax.y);
+            // frame ring + floor slab shadow line
+            vec2 fMin = vec2(0.17, 0.25), fMax = vec2(0.83, 0.87);
+            float inFrame = step(fMin.x, f.x) * step(f.x, fMax.x)
+                          * step(fMin.y, f.y) * step(f.y, fMax.y);
+            float slabLine = 1.0 - smoothstep(0.0, 0.045, f.y);
+            float roomSeed = hash21(cellId + vec2(floor(u * 0.01), 3.7));
+            float nightF = smoothstep(0.42, 0.12, L.y);
+            vec3 glassCol = mix(vec3(0.035, 0.055, 0.085), vec3(0.10, 0.16, 0.23), roomSeed);
+            albedo = mix(albedo, albedo * 0.55, inFrame * (1.0 - inWin)); // frame
+            albedo = mix(albedo, glassCol, inWin);
+            albedo *= 1.0 - slabLine * 0.35;
+            roughness = mix(roughness, 0.08, inWin);
+            metalness = mix(metalness, 0.35, inWin);
+            envInt = mix(envInt, 1.35, inWin);
+            float lit = step(0.62, roomSeed) * inWin * nightF;
+            emissive += mix(vec3(1.15, 0.78, 0.40), vec3(0.60, 0.82, 1.05), step(0.8, roomSeed)) * lit * 0.9;
+        }
     } else if (matId == 1) {
         // 1 = Architectural Glass Skyscraper (Reflective Curtain Wall + Lit Interior Rooms)
-        vec2 winCoord = vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y) * vec2(0.45, 0.32);
+        float gu = (abs(N.x) > abs(N.z)) ? vWorldPos.z : vWorldPos.x;
+        vec2 winCoord = vec2(gu * 0.55, vWorldPos.y * 0.34);
         vec2 winCell = floor(winCoord);
         vec2 winFrac = fract(winCoord);
         float mullion = step(0.08, winFrac.x) * step(0.12, winFrac.y);
@@ -118,7 +146,7 @@ void main() {
         vec3 roomWarm = mix(vec3(1.1, 0.78, 0.42), vec3(0.55, 0.85, 1.1), step(0.65, roomSeed));
         float lit = step(0.48, roomSeed) * mullion * nightFactor;
         emissive = roomWarm * lit * 0.85;
-        albedo = mix(vec3(0.06, 0.07, 0.08), albedo * (0.8 + 0.3 * roomSeed), mullion);
+        albedo = mix(vec3(0.035, 0.045, 0.06), albedo * (0.55 + 0.45 * roomSeed), mullion);
         roughness = mix(0.45, 0.05, mullion);
         metalness = mix(0.65, 0.15, mullion);
         envInt = mix(0.4, 1.65, mullion);
@@ -129,15 +157,17 @@ void main() {
     } else if (matId == 3) {
         // 3 = Vegetation / Foliage (Wrap Lighting + Subsurface Scattering)
         float leafNoise = hash21(floor(vWorldPos.xz * 6.0 + vWorldPos.y * 6.0));
-        albedo *= (0.78 + 0.35 * leafNoise);
+        albedo *= (0.62 + 0.42 * leafNoise);
         float backLight = pow(clamp(dot(V, -L), 0.0, 1.0), 3.0);
         emissive = albedo * vec3(0.45, 0.65, 0.18) * backLight * 0.55;
     } else if (matId == 4) {
         // 4 = Vehicle Car Paint (Metallic Flake + Dual-Lobe Clear Coat)
         clearCoat = 1.0;
-        roughness = clamp(roughness, 0.12, 0.45);
+        albedo *= 0.82; // deep saturated paint, not washed pastel
+        roughness = clamp(roughness, 0.16, 0.42);
     }
 
+    roughness = clamp(roughness + length(fwidth(N)) * 0.35, 0.05, 1.0); // specular AA
     float NdotV = max(dot(N, V), 0.0);
     float NdotL = max(dot(N, L), 0.0);
     if (matId == 3) NdotL = max((dot(N, L) + 0.35) / 1.35, 0.0); // Wrap diffuse for foliage
@@ -168,7 +198,7 @@ void main() {
     vec3 envIrrad = (ubo.uUseProbe == 1) ? textureLod(uEnvProbe, N, maxMip).rgb : vec3(0.18, 0.21, 0.26);
     vec2 brdf = texture(uBRDFLut, vec2(NdotV, roughness)).rg;
     vec3 envSpec = envColor * (F0 * brdf.x + brdf.y) * envInt;
-    vec3 ambient = albedo * (1.0 - metalness * 0.6) * mix(vec3(0.16, 0.19, 0.24), envIrrad * 0.75, 0.65)
+    vec3 ambient = albedo * (1.0 - metalness * 0.6) * mix(vec3(0.09, 0.11, 0.15), envIrrad * 0.52, 0.65)
                  + envSpec;
 
     vec3 color = ambient + Lo + emissive

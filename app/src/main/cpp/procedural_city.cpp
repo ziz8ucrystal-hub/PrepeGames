@@ -121,7 +121,7 @@ void ProceduralCity::generateBuildingGrammar(const BuildingSpec& spec, WorldData
     float podiumH = std::min(spec.height * 0.25f, (spec.zone == ZoneType::RESIDENTIAL) ? 2.8f : 4.6f);
     float podiumW = spec.width * 1.06f;
     float podiumD = spec.depth * 1.06f;
-    Vec3 podiumCol = Vec3{0.26f, 0.25f, 0.24f} * ageDarken;
+    Vec3 podiumCol = Vec3{0.16f, 0.15f, 0.14f} * ageDarken;
     float podiumR = std::sqrt(podiumW * podiumW + podiumH * podiumH + podiumD * podiumD) * 0.55f;
 
     pushECSInstance(db, MESH_BUILDING_BOX,
@@ -139,9 +139,14 @@ void ProceduralCity::generateBuildingGrammar(const BuildingSpec& spec, WorldData
     bool useGlass = (spec.zone == ZoneType::DOWNTOWN) ? (randF(s) > 0.22f)
                   : (spec.zone == ZoneType::COMMERCIAL) ? (randF(s) > 0.45f) : false;
 
+    // Richer, deeper facade palette (brick / sand / slate / warm grey),
+    // never washed pastel boxes.
+    static const Vec3 kFacade[5] = {
+        {0.30f, 0.17f, 0.12f}, {0.42f, 0.33f, 0.22f}, {0.20f, 0.24f, 0.30f},
+        {0.34f, 0.30f, 0.26f}, {0.24f, 0.20f, 0.18f}};
     Vec3 shaftCol = useGlass
-        ? Vec3{0.10f + randF(s) * 0.10f, 0.22f + randF(s) * 0.14f, 0.32f + randF(s) * 0.16f}
-        : Vec3{0.38f + randF(s) * 0.18f, 0.36f + randF(s) * 0.15f, 0.33f + randF(s) * 0.14f} * ageDarken;
+        ? Vec3{0.05f + randF(s) * 0.05f, 0.12f + randF(s) * 0.08f, 0.20f + randF(s) * 0.10f}
+        : kFacade[static_cast<int>(randF(s) * 5.0f) % 5] * (0.85f + randF(s) * 0.35f) * ageDarken;
 
     float shaftR = std::sqrt(spec.width * spec.width + shaftH * shaftH + spec.depth * spec.depth) * 0.55f;
     pushECSInstance(db, MESH_BUILDING_BOX,
