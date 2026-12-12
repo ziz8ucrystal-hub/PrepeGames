@@ -74,6 +74,11 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, Choreographer.
     private var bloomStrength = 0.45f
     private var dofAmount = 0.0f
 
+    private var trafficDensity = 0.6f
+    private var trafficSpeed = 1.0f
+    private var streamRadius = 2.0f
+    private var enableLOD = 1
+
     // Touch state
     private var lastX = 0f
     private var lastY = 0f
@@ -339,7 +344,8 @@ class MainActivity : AppCompatActivity(), SurfaceHolder.Callback, Choreographer.
     private fun syncRoad() = nativeSetRoadParams(pomDepth, normalStrength, detailStrength, wetness)
     private fun syncSun() = nativeSetSunParams(sunElev, sunAzim, cloudShadow)
     private fun syncPost() = nativeSetPostParams(fxTaa, fxSsr, fxGtao, fxBloom, bloomStrength, dofAmount)
-    private fun syncAllToNative() { syncBake(); syncRoad(); syncSun(); syncPost() }
+    private fun syncCity() = nativeSetCityParams(trafficDensity, trafficSpeed, enableLOD, streamRadius.toInt())
+    private fun syncAllToNative() { syncBake(); syncRoad(); syncSun(); syncPost(); syncCity() }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         if (nativeInit(holder.surface, assets)) {
