@@ -1,0 +1,54 @@
+name: Build Vulkan Water APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'vulkan_water_android/**'
+      - '.github/workflows/build-water.yml'
+  workflow_dispatch:
+
+jobs:
+  build-water:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: vulkan_water_android
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install NDK, CMake and Android 35 SDK
+        run: |
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006" "cmake;3.22.1" "platforms;android-35" "build-tools;35.0.0"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.1.12297006" >> "$GITHUB_ENV"
+      - name: Compile GLSL shaders to SPIR-V
+        run: |
+          GLSLC="$ANDROID_SDK_ROOT/ndk/27.1.12297006/shader-tools/linux-x86_64/glslc"
+          SRC="app/src/main/assets/shaders"
+          mkdir -p "$SRC/spv"
+          for shader in compute/fft_spectrum.comp compute/fft_ifft_pass.comp compute/wave_interaction.comp graphics/water_surface.vert graphics/water_surface.frag graphics/water_underwater.frag graphics/water_caustics.frag; do
+            out="$SRC/spv/$(basename "$shader").spv"
+            echo "Compiling $shader -> $out"
+            "$GLSLC" -O --target-env=vulkan1.1 -I "$SRC/common" -DWATER_ENABLE_FP16 "$SRC/$shader" -o "$out"
+          done
+          ls -lh "$SRC/spv"
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Generate Gradle wrapper
+        run: gradle wrapper --gradle-version 8.9
+      - name: Build debug APK
+        run: ./gradlew assembleDebug --stacktrace
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: VulkanWater-debug-apk
+          path: vulkan_water_android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
